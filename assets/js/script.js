@@ -63,8 +63,8 @@ import albumConfig from "./album-config.js";
     var revealFigure = revealSection ? revealSection.querySelector(".album-figure") : null;
 
     var all = [];
-    if (revealFigure) all.push({ figure: revealFigure, section: revealSection, first: true });
-    stops.forEach(function (s) { all.push({ figure: s.figure, section: s.section, first: false }); });
+    if (revealFigure) all.push({ figure: revealFigure, section: revealSection });
+    stops.forEach(function (s) { all.push({ figure: s.figure, section: s.section }); });
 
     if (REDUCED) {
       all.forEach(function (s) {
@@ -85,28 +85,33 @@ import albumConfig from "./album-config.js";
         var s = all[i];
         var top = s.section.offsetTop;
         var p = (center - top) / s.section.offsetHeight; // 0 → 1 through the stop
-        if (p < -0.55 || p > 0.7) { s.figure.style.opacity = "0"; continue; }
+        if (p < -0.35 || p > 0.85) { s.figure.style.opacity = "0"; continue; }
 
-        // Each stop is sticky-pinned for p in [0, 0.5], then slides away.
-        // Incoming: p in [-0.5, -0.1] (rising from below) → fade in.
-        // Pinned:   p in [-0.1, 0.35] → fully visible.
-        // Outgoing: p in [0.35, 0.65] (sliding up) → fade out.
+        // With a 200svh stop and a 100svh sticky, the photo is pinned for
+        // p in [0.25, 0.75].
+        // Incoming: p in [-0.25, 0.25] (rising from below) → fade in.
+        // Pinned:   p in [0.25, 0.6]  → fully visible.
+        // Outgoing: p in [0.6, 0.8]  (sliding up) → fade out.
         var v;
-        if (p < -0.1) {
-          v = (p + 0.5) / 0.4;
-        } else if (p <= 0.35) {
+        if (p < 0.25) {
+          v = (p + 0.25) / 0.5;
+        } else if (p <= 0.6) {
           v = 1;
         } else {
-          v = 1 - (p - 0.35) / 0.3;
+          v = 1 - (p - 0.6) / 0.2;
         }
         v = Math.max(0, Math.min(1, v));
 
         var eased = v * v * (3 - 2 * v); // smoothstep
         s.figure.style.opacity = eased.toFixed(3);
-        var scale = 0.96 + 0.05 * eased;
+        var scale = 1.0 + 0.04 * eased;
         s.figure.style.transform = "scale(" + scale.toFixed(4) + ")";
       }
     }
+
+    // The album starts display:none, so positions measured at page load are
+    // meaningless — recompute once it is revealed after the envelope opens.
+    window.addEventListener("album:opened", function () { update(); });
 
     function onScroll() {
       if (!ticking) {
@@ -117,7 +122,6 @@ import albumConfig from "./album-config.js";
 
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
-    update();
   }
 
   /* =========================================================
@@ -133,10 +137,12 @@ import albumConfig from "./album-config.js";
 
     function revealAlbum() {
       mainContent.style.display = "block";
+      transitionWrap.style.opacity = "0";
       introScreen.style.transition = "opacity 0.8s ease";
       introScreen.style.opacity = "0";
       setTimeout(function () {
         introScreen.style.display = "none";
+        transitionWrap.style.display = "none";
       }, 850);
       window.scrollTo(0, 0);
       window.dispatchEvent(new Event("album:opened"));
