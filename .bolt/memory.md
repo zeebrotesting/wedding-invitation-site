@@ -3,8 +3,8 @@
 ## Product intent & audience
 
 - Personal pre-wedding photo album page (evolved from imported wedding invitation site); no accounts, backend, or deploy — one-off page for invited viewers.
-- Flow: full-screen envelope intro (one-tap open) → neutral transition card → automatic reveal of first photo → 10-photo scroll story → 3D stack gallery → lightbox.
-- No deployment, publishing, Canva, or QR changes.
+- Flow: full-screen envelope intro (one-tap open) → automatic reveal of first photo → 10-photo compact scroll story → 3D stack gallery → lightbox.
+- No deployment, publishing, Canva, or QR changes; stop for owner approval after each iteration.
 
 ## Brand personality & voice
 
@@ -14,11 +14,13 @@
 ## Visual design & UX direction
 
 - Envelope flap animation preserved as entry; transition card must be explicitly removed from DOM after reveal (leaving it fixed at full opacity covered the album — prior bug).
-- Scroll-linked fades continuous and reversible; sticky pin window with 200svh stops holds at p∈[0.125–0.75] (not the first half) — fade timelines must match, photos fully sharp at intended scroll positions.
-- Cinematic zoom kept subtle (1.00–1.04). Photos keep intrinsic aspect ratio; responsive containers with max width/height; no cropping, stretching, or horizontal overflow. Portrait and landscape both verified.
+- **Layout (V1-R2): compact natural-flow sections replaced the 200svh sticky pin stops.** No sticky pinning, scroll snapping, hijacking, or artificial delays — native scrolling only. Section padding yields ~24px visual photo-to-photo gaps (owner range 16–32px, adjusted for captions).
+- Fades: scroll-linked, continuous, reversible, driven by each photo's distance from viewport center so adjacent transitions overlap naturally with no blank screens. Photos reach full sharpness/opacity when centered.
+- Cinematic zoom kept subtle (1.00–1.04). Photos keep intrinsic aspect ratio; max usable photo width; no cropping, stretching, or horizontal overflow. Portrait and landscape both verified.
 - 3D stack gallery: its CSS classes must be present on the HTML elements — missing classes let stack images expand to page height and paint over the album (root cause of "blurred color blocks"). Tap shuffles with 3D lift; lightbox has arrows, swipe, keyboard, Escape.
-- Exactly 10 replaceable placeholders, mixed orientation; first and final photos fully visible.
+- Exactly 10 replaceable placeholders, mixed orientation; first and final photos fully visible and accessible.
 - Mobile-first: safe-area insets, `svh` units, iPhone Safari/Android Chrome touch handling, `prefers-reduced-motion` respected. Existing compiled utility stylesheet reused (no frameworks).
+- Performance: rAF loop with passive scroll listeners; transform/opacity only, avoid layout thrash and expensive filters.
 - Beware smooth-scroll CSS interfering with programmatic scroll in tests; jump directly to offsets for deterministic captures.
 
 ## Decisions, constraints & rationale
@@ -26,13 +28,14 @@
 - Minimal Vite setup preserved; production build green.
 - Album config-driven via `assets/js/album-config.js` (photos, names, captions).
 - Lightweight HTML/CSS/JS only; no new runtime dependencies (a temporary test driver was added then removed); no backend/auth/paid services; Cloudflare Pages compatible.
-- Chromium headless available in environment — real browser rendering tests were run and passed at 320×568, 390×844, 402×874, 634×542, 768×1024, 1440×900; numeric opacity checks alone can false-positive, verify with screenshots after intro/transition layers fully clear.
-- Prior incident: corrupted index.html from a large file write; rewritten cleanly — re-read files on disk after big edits to catch corruption.
+- Chromium headless available — real rendering tests run at 320×568, 390×844, 402×874, 634×542, 768×1024, 1440×900; numeric opacity checks alone can false-positive, verify with screenshots after intro/transition layers fully clear.
+- V1-R2 verified: album height reduced ~11,594px → ~4,202px at 320px width; all 10 photos load, final photo hits opacity 1 centered at every viewport, bidirectional scrolling and no horizontal overflow confirmed.
+- Prior incident: corrupted index.html from a large file write; re-read files on disk after big edits to catch corruption.
 - Secondary reference site (ttosunahmet/Engagement-Invitation-Website) license permits personal use/modification; equivalent effects implemented independently anyway.
 - Only licensed/original placeholders; no personal photos uploaded.
 
 ## Open questions & assumptions
 
-- Envelope tap, stack shuffle, and swipe interactions verified via headless tests; owner should still confirm feel in live preview.
-- Awaiting owner approval of this fix before further work.
+- Owner confirmed V1-R1 photo rendering but requested compact layout/smoothing (V1-R2, implemented); awaiting owner approval of V1-R2 before further work.
+- Feel of interactions (envelope tap, stack shuffle, swipe) should still be confirmed by owner in live preview.
 - Owners supply real photos by editing `album-config.js`; whether caption/name editing support is wanted beyond that is unconfirmed.
