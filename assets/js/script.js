@@ -1,427 +1,230 @@
+import albumConfig from "./album-config.js";
+
 (function () {
   "use strict";
 
-  /* =========================================================
-     1) COUNTDOWN — target: 28th August 2026, 9:58 AM IST (+05:30)
-     ========================================================= */
-  var TARGET = new Date("2026-08-28T09:58:00+05:30").getTime();
-
-  function getTimeLeft() {
-    var diff = Math.max(0, TARGET - Date.now());
-    return {
-      days: Math.floor(diff / 86400000),
-      hours: Math.floor((diff / 3600000) % 24),
-      minutes: Math.floor((diff / 60000) % 60),
-      seconds: Math.floor((diff / 1000) % 60)
-    };
-  }
-
-  function pad2(n) {
-    return String(n).padStart(2, "0");
-  }
-
-  function tickCountdown() {
-    var t = getTimeLeft();
-    var days = document.getElementById("cd-days");
-    var hours = document.getElementById("cd-hours");
-    var minutes = document.getElementById("cd-minutes");
-    var seconds = document.getElementById("cd-seconds");
-    if (days) days.textContent = pad2(t.days);
-    if (hours) hours.textContent = pad2(t.hours);
-    if (minutes) minutes.textContent = pad2(t.minutes);
-    if (seconds) seconds.textContent = pad2(t.seconds);
-  }
-  tickCountdown();
-  setInterval(tickCountdown, 1000);
+  var PHOTOS = albumConfig.photos;
+  var REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   /* =========================================================
-     2) SCROLL REVEAL — fades/slides .reveal elements into view
+     1) BUILD THE SCROLL STORY (photos 2..N; photo 1 is the hero)
      ========================================================= */
-  function initReveal() {
-    var items = document.querySelectorAll(".reveal");
-    if (!("IntersectionObserver" in window) || !items.length) {
-      items.forEach(function (el) {
-        el.classList.remove("opacity-0", "translate-y-8");
-        el.classList.add("opacity-100", "translate-y-0");
+  function buildStory() {
+    var story = document.getElementById("photo-story");
+    var stops = [];
+
+    for (var i = 1; i < PHOTOS.length; i++) {
+      var section = document.createElement("section");
+      section.className = "album-stop";
+
+      var sticky = document.createElement("div");
+      sticky.className = "album-sticky";
+
+      var figure = document.createElement("figure");
+      figure.className = "album-figure";
+
+      var img = document.createElement("img");
+      img.className = "album-img";
+      img.draggable = false;
+      img.src = PHOTOS[i].src;
+      img.alt = PHOTOS[i].caption || "Album photo " + (i + 1);
+
+      var caption = document.createElement("figcaption");
+      caption.className = "album-caption";
+      caption.innerHTML = ""; // rebuilt safely below
+
+      if (PHOTOS[i].name) {
+        var nameEl = document.createElement("span");
+        nameEl.className = "album-name";
+        nameEl.textContent = PHOTOS[i].name;
+        caption.appendChild(nameEl);
+      }
+      if (PHOTOS[i].caption) {
+        if (PHOTOS[i].name) caption.appendChild(document.createTextNode(" — "));
+        caption.appendChild(document.createTextNode(PHOTOS[i].caption));
+      }
+
+      figure.appendChild(img);
+      figure.appendChild(caption);
+      sticky.appendChild(figure);
+      section.appendChild(sticky);
+      story.appendChild(section);
+
+      stops.push({ figure: figure, section: section });
+    }
+    return stops;
+  }
+
+  /* =========================================================
+     2) BIDIRECTIONAL SCROLL-LINKED FADE + CINEMATIC ZOOM
+     ========================================================= */
+  function initScrollFades(stops) {
+    var revealSection = document.getElementById("photo-reveal");
+    var revealFigure = revealSection ? revealSection.querySelector(".album-figure") : null;
+
+    var all = [];
+    if (revealFigure) all.push({ figure: revealFigure, section: revealSection, first: true });
+    stops.forEach(function (s) { all.push({ figure: s.figure, section: s.section, first: false }); });
+
+    if (REDUCED) {
+      all.forEach(function (s) {
+        s.figure.style.opacity = "1";
+        s.figure.style.transform = "none";
       });
       return;
     }
-    var observer = new IntersectionObserver(
-      function (entries) {
-        entries.forEach(function (entry) {
-          if (entry.isIntersecting) {
-            var el = entry.target;
-            var delay = parseInt(el.getAttribute("data-delay") || "0", 10);
-            setTimeout(function () {
-              el.classList.remove("opacity-0", "translate-y-8");
-              el.classList.add("opacity-100", "translate-y-0");
-            }, delay);
-            observer.unobserve(el);
-          }
-        });
-      },
-      { threshold: 0.15 }
-    );
-    items.forEach(function (el) {
-      observer.observe(el);
-    });
-  }
 
-  /* =========================================================
-     3) FLOWER-EMOJI BURST (replaces confetti on scratch reveal)
-     ========================================================= */
-  var FLOWER_EMOJIS = ["🌸", "🌿", "🌼", "🌷", "💐", "🌺", "❀", "🎉", "✨", "🎊"];
+    var ticking = false;
 
-  function spawnEmojiCluster(x, y) {
-    var count = 10;
-    for (var i = 0; i < count; i++) {
-      (function () {
-        var el = document.createElement("span");
-        el.className = "emoji-burst-piece";
-        el.textContent = FLOWER_EMOJIS[Math.floor(Math.random() * FLOWER_EMOJIS.length)];
-        el.style.left = x + "px";
-        el.style.top = y + "px";
-        el.style.fontSize = 16 + Math.random() * 18 + "px";
+    function update() {
+      ticking = false;
+      var vh = window.innerHeight;
+      var center = window.scrollY + vh / 2;
 
-        var angle = Math.random() * Math.PI * 2;
-        var dist = 60 + Math.random() * 110;
-        var dx = Math.cos(angle) * dist;
-        var dy = Math.sin(angle) * dist - 40; // bias upward like a burst
-        el.style.setProperty("--dx", dx + "px");
-        el.style.setProperty("--dy", dy + "px");
-        el.style.setProperty("--rot", Math.random() * 360 - 180 + "deg");
+      for (var i = 0; i < all.length; i++) {
+        var s = all[i];
+        var top = s.section.offsetTop;
+        var p = (center - top) / s.section.offsetHeight; // 0 → 1 through the stop
+        if (p < -0.55 || p > 0.7) { s.figure.style.opacity = "0"; continue; }
 
-        document.body.appendChild(el);
-        setTimeout(function () {
-          el.remove();
-        }, 1200);
-      })();
-    }
-  }
+        // Each stop is sticky-pinned for p in [0, 0.5], then slides away.
+        // Incoming: p in [-0.5, -0.1] (rising from below) → fade in.
+        // Pinned:   p in [-0.1, 0.35] → fully visible.
+        // Outgoing: p in [0.35, 0.65] (sliding up) → fade out.
+        var v;
+        if (p < -0.1) {
+          v = (p + 0.5) / 0.4;
+        } else if (p <= 0.35) {
+          v = 1;
+        } else {
+          v = 1 - (p - 0.35) / 0.3;
+        }
+        v = Math.max(0, Math.min(1, v));
 
-  function burstFlowers(rect) {
-    var points = [
-      { x: rect.left + rect.width * 0.2, y: rect.top + rect.height * 0.4 },
-      { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.3 },
-      { x: rect.left + rect.width * 0.8, y: rect.top + rect.height * 0.4 }
-    ];
-    points.forEach(function (p) {
-      spawnEmojiCluster(p.x, p.y);
-    });
-    setTimeout(function () {
-      spawnEmojiCluster(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5);
-    }, 250);
-  }
-
-  /* =========================================================
-     4) SCRATCH-TO-REVEAL CARD
-     ========================================================= */
-  function initScratchCard() {
-    var canvas = document.getElementById("scratch-canvas");
-    var card = document.getElementById("scratch-card");
-    if (!canvas || !card) return function () {};
-
-    var ctx = canvas.getContext("2d");
-    var revealed = false;
-    var drawing = false;
-
-    function sizeCanvas() {
-      var rect = card.getBoundingClientRect();
-      var dpr = window.devicePixelRatio || 1;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-      canvas.style.width = rect.width + "px";
-      canvas.style.height = rect.height + "px";
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.scale(dpr, dpr);
-      paintCoating(rect.width, rect.height);
-    }
-
-    function paintCoating(w, h) {
-      var gradient = ctx.createLinearGradient(0, 0, w, h);
-      gradient.addColorStop(0, "#d98ba1");
-      gradient.addColorStop(0.5, "#c75a85");
-      gradient.addColorStop(1, "#8b3a5a");
-      ctx.globalCompositeOperation = "source-over";
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.fillStyle = "#fff7e8";
-      ctx.font = '600 14px "Cinzel", serif';
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("\u2726  SCRATCH TO REVEAL  \u2726", w / 2, h / 2);
-    }
-
-    sizeCanvas();
-    window.addEventListener("resize", sizeCanvas);
-
-    function erase(clientX, clientY) {
-      var rect = canvas.getBoundingClientRect();
-      ctx.globalCompositeOperation = "destination-out";
-      ctx.beginPath();
-      ctx.arc(clientX - rect.left, clientY - rect.top, 28, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    function checkRevealed() {
-      if (revealed) return;
-      var w = canvas.width;
-      var h = canvas.height;
-      var data = ctx.getImageData(0, 0, w, h).data;
-      var cleared = 0;
-      for (var i = 3; i < data.length; i += 160) {
-        if (data[i] < 60) cleared++;
-      }
-      var samples = data.length / 160;
-      if (cleared / samples > 0.45) {
-        revealed = true;
-        canvas.style.transition = "opacity 0.6s ease-out";
-        canvas.style.opacity = "0";
-        canvas.style.pointerEvents = "none";
-        burstFlowers(card.getBoundingClientRect());
+        var eased = v * v * (3 - 2 * v); // smoothstep
+        s.figure.style.opacity = eased.toFixed(3);
+        var scale = 0.96 + 0.05 * eased;
+        s.figure.style.transform = "scale(" + scale.toFixed(4) + ")";
       }
     }
 
-    canvas.addEventListener("pointerdown", function (e) {
-      if (revealed) return;
-      drawing = true;
-      canvas.setPointerCapture(e.pointerId);
-      erase(e.clientX, e.clientY);
-    });
-    canvas.addEventListener("pointermove", function (e) {
-      if (!drawing || revealed) return;
-      e.preventDefault();
-      erase(e.clientX, e.clientY);
-    });
-    canvas.addEventListener("pointerup", function () {
-      drawing = false;
-      checkRevealed();
-    });
-    canvas.addEventListener("pointercancel", function () {
-      drawing = false;
-    });
-
-    // Exposed so the page can re-measure once the card's container
-    // (display:none until the envelope opens) becomes visible.
-    return sizeCanvas;
-  }
-
-  /* =========================================================
-     5) FLOWER RAIN — flowers fall from the top of the screen when the
-        envelope is tapped open (replaces the old party-popper burst)
-     ========================================================= */
-  var RAIN_FLOWER_EMOJIS = ["🌸", "🌺", "🌼", "🌷", "💐", "❀", "🌿"];
-
-  function rainFlowers() {
-    var isMobile = window.innerWidth < 600;
-    var count = isMobile ? 22 : 40;
-
-    for (var i = 0; i < count; i++) {
-      (function () {
-        var delay = Math.random() * 900;
-        setTimeout(function () {
-          var el = document.createElement("span");
-          el.className = "falling-flower";
-          el.textContent = RAIN_FLOWER_EMOJIS[Math.floor(Math.random() * RAIN_FLOWER_EMOJIS.length)];
-          var startX = Math.random() * 100; // vw
-          var size = 16 + Math.random() * 20;
-          var duration = 2600 + Math.random() * 2200;
-          var sway = Math.random() * 90 - 45; // px drift while falling
-
-          el.style.left = startX + "vw";
-          el.style.fontSize = size + "px";
-          el.style.setProperty("--sway", sway + "px");
-          el.style.animationDuration = duration + "ms";
-
-          document.body.appendChild(el);
-          setTimeout(function () {
-            el.remove();
-          }, duration + 100);
-        }, delay);
-      })();
+    function onScroll() {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(update);
+      }
     }
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    update();
   }
 
   /* =========================================================
-     6) INTRO / ENVELOPE-OPEN TAP SCREEN
+     3) INTRO / ENVELOPE-OPEN, THEN AUTO-REVEAL THE FIRST PHOTO
      ========================================================= */
-  function initIntro(onOpenExtra) {
+  function initIntro() {
     var introScreen = document.getElementById("intro-screen");
     var poster = document.getElementById("intro-poster");
-    var videoWrap = document.getElementById("intro-video-wrap");
-    var video = document.getElementById("intro-video");
-    var tapHint = document.getElementById("tap-hint");
+    var transitionWrap = document.getElementById("intro-transition-wrap");
     var mainContent = document.getElementById("main-content");
-    var musicToggle = document.getElementById("music-toggle");
-    var audio = document.getElementById("bg-audio");
-    var opened = false;
-    var settled = false;
+    var tapHint = document.getElementById("tap-hint");
+    if (!introScreen) return;
 
-    function openInvitation() {
-      // Kept for the "no video source" fallback path — same soft crossfade
-      // as before, just used when there's no video to fade out first.
-      if (opened) return;
-      opened = true;
-
+    function revealAlbum() {
       mainContent.style.display = "block";
-      mainContent.style.opacity = "0";
-      void mainContent.offsetHeight;
-      mainContent.style.transition = "opacity 0.8s ease";
-      requestAnimationFrame(function () {
-        mainContent.style.opacity = "1";
-      });
-
-      musicToggle.classList.remove("hidden");
-      if (audio) {
-        audio.volume = 0.45;
-        audio.play().catch(function () {});
-      }
-      initReveal();
-
+      introScreen.style.transition = "opacity 0.8s ease";
+      introScreen.style.opacity = "0";
       setTimeout(function () {
         introScreen.style.display = "none";
-      }, 900);
-
-      if (typeof onOpenExtra === "function") onOpenExtra();
-    }
-
-    function fadeOutVideoThenRevealHero() {
-      if (opened) return;
-      opened = true;
-
-      // 1) Smoothly fade the video out over 1s
-      videoWrap.style.transition = "opacity 1s ease";
-      videoWrap.style.opacity = "0";
-
-      setTimeout(function () {
-        if (video) video.pause();
-        videoWrap.style.display = "none";
-        introScreen.style.display = "none";
-
-        // 2) Fade the invitation in over 2s — homehero.jpg (the hero
-        //    section) is the first thing on the page, so it's what
-        //    fades into view.
-        mainContent.style.display = "block";
-        mainContent.style.opacity = "0";
-        void mainContent.offsetHeight; // force reflow so the transition runs
-        mainContent.style.transition = "opacity 0.8s ease";
-        requestAnimationFrame(function () {
-          mainContent.style.opacity = "1";
-        });
-
-        musicToggle.classList.remove("hidden");
-        if (audio) {
-          audio.volume = 0.45;
-          audio.play().catch(function () {});
-        }
-        initReveal();
-
-        if (typeof onOpenExtra === "function") onOpenExtra();
-      }, 1000);
+      }, 850);
+      window.scrollTo(0, 0);
+      window.dispatchEvent(new Event("album:opened"));
     }
 
     introScreen.addEventListener("click", function onTap() {
       introScreen.removeEventListener("click", onTap);
       if (tapHint) tapHint.style.display = "none";
-      if (navigator.vibrate) navigator.vibrate(50);
 
-      // 1) The flap lifts open, hinged at the top — same mechanic as the
-      //    reference project's envelope-flap rotateX animation.
+      if (REDUCED) {
+        introScreen.style.display = "none";
+        revealAlbum();
+        return;
+      }
+
+      // 1) flap lifts open, hinged at the top
       poster.classList.add("is-open");
+      // 2) elegant neutral card rises out of the envelope
+      transitionWrap.classList.add("is-open");
 
-      // 2) The video "card" slides up out of the envelope, just like the
-      //    reference project's card-container.
-      videoWrap.classList.add("is-open");
-
-      var hasSource = video && video.querySelector("source") && video.querySelector("source").getAttribute("src");
-      if (hasSource) {
-        var playPromise = video.play();
-        if (playPromise && playPromise.catch) {
-          playPromise.catch(function () {
-            video.muted = true;
-            video.play().catch(function () {});
-          });
-        }
-        video.addEventListener(
-          "ended",
-          function onEnded() {
-            video.removeEventListener("ended", onEnded);
-            fadeOutVideoThenRevealHero();
-          },
-          { once: true }
-        );
-      }
-
-      // 3) Confetti burst, same timing as the reference project
-      setTimeout(rainFlowers, 400);
-
-      // Safety net: open the invitation even if the video never fires
-      // "ended" (missing file, autoplay blocked, etc.)
-      setTimeout(function () {
-        if (opened) return;
-        if (hasSource) {
-          fadeOutVideoThenRevealHero();
-        } else {
-          openInvitation();
-        }
-      }, hasSource ? 9000 : 1700);
-    });
-
-    musicToggle.addEventListener("click", function () {
-      var onIcon = document.getElementById("icon-volume-on");
-      var offIcon = document.getElementById("icon-volume-off");
-      if (!audio) return;
-      if (audio.paused) {
-        audio.play().catch(function () {});
-        onIcon.classList.remove("hidden");
-        offIcon.classList.add("hidden");
-        musicToggle.setAttribute("aria-label", "Mute background music");
-      } else {
-        audio.pause();
-        onIcon.classList.add("hidden");
-        offIcon.classList.remove("hidden");
-        musicToggle.setAttribute("aria-label", "Unmute background music");
-      }
+      // 3) hold on the card for a beat, then crossfade into the album
+      setTimeout(revealAlbum, 2400);
     });
   }
 
   /* =========================================================
-     7) ENGAGEMENT GALLERY LIGHTBOX (no grid — opens straight to
-        the first photo, navigated with prev/next)
+     4) 3D PHOTO STACK GALLERY
      ========================================================= */
-  function initGallery() {
-    var openBtn = document.getElementById("open-gallery-btn");
-    if (!openBtn) return;
+  function initStack(onView) {
+    var stack = document.getElementById("photo-stack");
+    if (!stack) return;
 
-    // 1.jpg first, then every other photo in the gallery/ folder.
-    var files = [
-      "1.jpg",
-      "2.jpg",
-      "3.jpg",
-      "4.jpg",
-      "5.jpg",
-      "6.jpg",
-      "7.jpg",
-      "8.jpg",
-      "9.jpg",
-      "10.jpg",
-      "11.jpg",
-      "12.png",
-      "13.jpg"
-    ];
+    var order = PHOTOS.map(function (_, i) { return i; });
 
-    function toUrl(name) {
-      return "gallery/" + encodeURIComponent(name);
+    var cards = [];
+    for (var i = 0; i < PHOTOS.length; i++) {
+      var card = document.createElement("div");
+      card.className = "stack-card";
+      var img = document.createElement("img");
+      img.src = PHOTOS[i].src;
+      img.alt = "";
+      img.draggable = false;
+      img.loading = "lazy";
+      card.appendChild(img);
+      stack.appendChild(card);
+      cards.push(card);
     }
 
-    // Open straight into the single-photo lightbox (one image at a time,
-    // navigated with prev/next) — there's no grid to show first.
-    openBtn.addEventListener("click", function () {
-      openLightbox(0);
+    function render() {
+      var n = order.length;
+      for (var pos = 0; pos < n; pos++) {
+        var card = cards[order[pos]];
+        var depth = n - 1 - pos; // 0 for the top card
+        var show = depth < 4;
+        card.style.display = show ? "block" : "none";
+        if (!show) continue;
+        var y = depth * -14;
+        var sc = 1 - depth * 0.05;
+        card.style.transform = "translateY(" + y + "px) scale(" + sc.toFixed(3) + ") rotateX(4deg)";
+        card.style.opacity = depth === 0 ? "1" : (1 - depth * 0.22).toFixed(2);
+        card.style.zIndex = String(10 + pos);
+        card.style.pointerEvents = depth === 0 ? "auto" : "none";
+      }
+    }
+
+    stack.addEventListener("click", function () {
+      // move the top card to the back with a subtle lift
+      var top = order.pop();
+      cards[top].style.transform = "translateY(-40px) scale(1.06) rotateX(10deg)";
+      cards[top].style.opacity = "0";
+      order.unshift(top);
+      setTimeout(render, 180);
     });
 
-    // ---- Lightbox ----
+    render();
+
+    var viewBtn = document.getElementById("stack-open-lightbox");
+    if (viewBtn) {
+      viewBtn.addEventListener("click", function () {
+        onView(order[0]);
+      });
+    }
+  }
+
+  /* =========================================================
+     5) FULL-SCREEN LIGHTBOX (prev/next, swipe, keyboard)
+     ========================================================= */
+  function initLightbox(openIndex) {
     var lightbox = document.getElementById("gallery-lightbox");
     var lightboxImg = document.getElementById("gallery-lightbox-img");
     var lightboxCounter = document.getElementById("gallery-lightbox-counter");
@@ -430,68 +233,81 @@
     var lightboxNext = document.getElementById("gallery-lightbox-next");
     var current = 0;
 
-    function openLightbox(index) {
+    function update() {
+      var photo = PHOTOS[current];
+      lightboxImg.src = photo.src;
+      lightboxImg.alt = photo.caption || "Album photo " + (current + 1);
+      lightboxCounter.textContent = (current + 1) + " / " + PHOTOS.length;
+    }
+    function open(index) {
       current = index;
-      updateLightbox();
+      update();
       lightbox.classList.add("is-open");
       document.body.style.overflow = "hidden";
     }
-    function updateLightbox() {
-      lightboxImg.src = toUrl(files[current]);
-      lightboxImg.alt = "Engagement photo " + (current + 1);
-      lightboxCounter.textContent = current + 1 + " / " + files.length;
-    }
-    function closeLightbox() {
+    function close() {
       lightbox.classList.remove("is-open");
       document.body.style.overflow = "";
     }
-    function nextPhoto() {
-      current = (current + 1) % files.length;
-      updateLightbox();
-    }
-    function prevPhoto() {
-      current = (current - 1 + files.length) % files.length;
-      updateLightbox();
-    }
+    function next() { current = (current + 1) % PHOTOS.length; update(); }
+    function prev() { current = (current - 1 + PHOTOS.length) % PHOTOS.length; update(); }
 
-    lightboxClose.addEventListener("click", closeLightbox);
-    lightboxNext.addEventListener("click", nextPhoto);
-    lightboxPrev.addEventListener("click", prevPhoto);
+    lightboxClose.addEventListener("click", close);
+    lightboxNext.addEventListener("click", next);
+    lightboxPrev.addEventListener("click", prev);
 
     document.addEventListener("keydown", function (e) {
-      if (lightbox.classList.contains("is-open")) {
-        if (e.key === "Escape") closeLightbox();
-        if (e.key === "ArrowRight") nextPhoto();
-        if (e.key === "ArrowLeft") prevPhoto();
-      }
+      if (!lightbox.classList.contains("is-open")) return;
+      if (e.key === "Escape") close();
+      if (e.key === "ArrowRight") next();
+      if (e.key === "ArrowLeft") prev();
     });
 
     var touchStartX = null;
-    lightbox.addEventListener(
-      "touchstart",
-      function (e) {
-        touchStartX = e.changedTouches[0].clientX;
-      },
-      { passive: true }
-    );
-    lightbox.addEventListener(
-      "touchend",
-      function (e) {
-        if (touchStartX === null) return;
-        var dx = e.changedTouches[0].clientX - touchStartX;
-        if (Math.abs(dx) > 40) {
-          if (dx < 0) nextPhoto();
-          else prevPhoto();
-        }
-        touchStartX = null;
-      },
-      { passive: true }
-    );
+    lightbox.addEventListener("touchstart", function (e) {
+      touchStartX = e.changedTouches[0].clientX;
+    }, { passive: true });
+    lightbox.addEventListener("touchend", function (e) {
+      if (touchStartX === null) return;
+      var dx = e.changedTouches[0].clientX - touchStartX;
+      if (Math.abs(dx) > 40) {
+        if (dx < 0) next(); else prev();
+      }
+      touchStartX = null;
+    }, { passive: true });
+
+    return open;
   }
 
+  /* =========================================================
+     6) WIRE UP THE HERO PHOTO (auto-revealed after the envelope)
+     ========================================================= */
   document.addEventListener("DOMContentLoaded", function () {
-    var resizeScratchCard = initScratchCard();
-    initIntro(resizeScratchCard);
-    initGallery();
+    var stops = buildStory();
+
+    var heroImg = document.querySelector("[data-story='0']");
+    var heroCap = document.querySelector("[data-caption='0']");
+    if (heroImg) {
+      heroImg.src = PHOTOS[0].src;
+      heroImg.alt = PHOTOS[0].caption || "Album photo 1";
+    }
+    if (heroCap) {
+      heroCap.innerHTML = "";
+      if (PHOTOS[0].name) {
+        var n = document.createElement("span");
+        n.className = "album-name";
+        n.textContent = PHOTOS[0].name;
+        heroCap.appendChild(n);
+      }
+      if (PHOTOS[0].caption) {
+        if (PHOTOS[0].name) heroCap.appendChild(document.createTextNode(" — "));
+        heroCap.appendChild(document.createTextNode(PHOTOS[0].caption));
+      }
+    }
+
+    initScrollFades(stops);
+    initIntro();
+    var openLightbox = initLightbox();
+    initStack(function (index) { openLightbox(index); });
   });
 })();
