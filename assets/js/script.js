@@ -78,34 +78,23 @@ import albumConfig from "./album-config.js";
 
     function update() {
       ticking = false;
-      var vh = window.innerHeight;
-      var center = window.scrollY + vh / 2;
+      var viewportCenter = window.innerHeight / 2;
+      var fadeDistance = window.innerHeight * 0.78;
+      var fullDistance = window.innerHeight * 0.28;
 
       for (var i = 0; i < all.length; i++) {
         var s = all[i];
-        var top = s.section.offsetTop;
-        var p = (center - top) / s.section.offsetHeight; // 0 → 1 through the stop
-        if (p < -0.35 || p > 0.85) { s.figure.style.opacity = "0"; continue; }
+        var rect = s.figure.getBoundingClientRect();
+        var figureCenter = rect.top + rect.height / 2;
+        var distance = Math.abs(figureCenter - viewportCenter);
+        var visibility = distance <= fullDistance
+          ? 1
+          : 1 - (distance - fullDistance) / (fadeDistance - fullDistance);
+        visibility = Math.max(0, Math.min(1, visibility));
 
-        // With a 200svh stop and a 100svh sticky, the photo is pinned for
-        // p in [0.25, 0.75].
-        // Incoming: p in [-0.25, 0.25] (rising from below) → fade in.
-        // Pinned:   p in [0.25, 0.6]  → fully visible.
-        // Outgoing: p in [0.6, 0.8]  (sliding up) → fade out.
-        var v;
-        if (p < 0.25) {
-          v = (p + 0.25) / 0.5;
-        } else if (p <= 0.6) {
-          v = 1;
-        } else {
-          v = 1 - (p - 0.6) / 0.2;
-        }
-        v = Math.max(0, Math.min(1, v));
-
-        var eased = v * v * (3 - 2 * v); // smoothstep
+        var eased = visibility * visibility * (3 - 2 * visibility);
         s.figure.style.opacity = eased.toFixed(3);
-        var scale = 1.0 + 0.04 * eased;
-        s.figure.style.transform = "scale(" + scale.toFixed(4) + ")";
+        s.figure.style.transform = "scale(" + (1 + 0.04 * eased).toFixed(4) + ")";
       }
     }
 
